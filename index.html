@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>MRI 3D</title>
+<meta name="description" content="Turns MRI scan pictures into a 3D model on your phone. Works offline.">
+<meta name="theme-color" content="#0a0c0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MRI 3D">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="home" class="page">
+  <div class="brand"><img src="icons/icon-192.png" alt="" width="60" height="60"><div><h1>MRI 3D</h1><p>Turn scan pictures into a 3D model</p></div></div>
+  <label id="agreeRow"><input type="checkbox" id="agree"><span>I understand this is for learning and viewing only. It is not a medical device and must not be used for diagnosis or treatment.</span></label>
+  <h2>Open a scan</h2>
+  <div class="open">
+    <button id="openFiles"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/><path d="M12 6a6 6 0 0 1 6 6"/></svg><span><b>Scan files</b>From the hospital CD or a ZIP (DICOM). Best result.</span></button>
+    <button id="openPics"><svg viewBox="0 0 24 24"><path d="M8 4h12v12H8z"/><path d="M16 16v4H4V8h4"/></svg><span><b>Separate pictures</b>One picture per slice, 10 or more.</span></button>
+    <button id="openSheet"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M4 9h16M4 15h16M12 3v18"/></svg><span><b>Film or sheet</b>One photo that shows many slices in rows.</span></button>
+    <button id="openSample"><svg viewBox="0 0 24 24"><path d="M12 5a3 3 0 0 0-5.6 1.2A3.4 3.4 0 0 0 4.6 12a3.4 3.4 0 0 0 2.2 5.6A3 3 0 0 0 12 19zM12 5a3 3 0 0 1 5.6 1.2 3.4 3.4 0 0 1 1.8 5.8 3.4 3.4 0 0 1-2.2 5.6A3 3 0 0 1 12 19z"/></svg><span><b>Try the sample brain</b>A real MRI, included in the app.</span></button>
+  </div>
+  <p id="homeMsg" role="status"></p>
+  <section id="savedBox" hidden><h2>Saved on this phone</h2><div id="saved"></div></section>
+  <div class="two"><button class="btn" id="install">Install</button><button class="btn" id="update">Update</button></div>
+  <p id="updMsg" role="status"></p>
+  <details><summary>About, privacy and credits</summary>
+    <p>Version <span id="ver"></span>. Your scans are opened and built on this phone. They are never uploaded. Nothing is kept unless you tap Save.</p>
+    <p>One single slice has no depth, so it can't become a 3D model. The app needs a set of slices through the same area. More slices, closer together, give a better model.</p>
+    <p>With ordinary pictures, the left and right side of the model can be swapped, because pictures don't record it. Scan files do record it.</p>
+    <p>Sample brain: ICBM 152 average of 152 people. Copyright (C) 1993–2004 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University. Decoders: dicomParser, fflate, JPEGLosslessDecoderJS, OpenJPEG and CharLS. Licences are in CREDITS.md on GitHub.</p>
+  </details>
+</main>
+
+<main id="cut" class="page" hidden>
+  <header class="head"><button class="back">Back</button><h2>Cut up the sheet</h2></header>
+  <p>Drag the four corners onto the corners of the slices, then set how many there are.</p>
+  <div id="cutBox"><canvas id="cutCanvas"></canvas></div>
+  <div class="steps"><div><span>Across</span><button data-c="-1" aria-label="Fewer across">−</button><b id="cols">4</b><button data-c="1" aria-label="More across">+</button></div><div><span>Down</span><button data-r="-1" aria-label="Fewer down">−</button><b id="rows">5</b><button data-r="1" aria-label="More down">+</button></div></div>
+  <button class="big" id="cutGo">Cut into slices</button>
+</main>
+
+<main id="pick1" class="page" hidden>
+  <header class="head"><button class="back">Back</button><h2>Choose a scan</h2></header>
+  <p id="serInfo"></p><div id="series"></div>
+</main>
+
+<main id="prep" class="page" hidden>
+  <header class="head"><button class="back">Back</button><h2>Check the slices</h2></header>
+  <p id="prepInfo"></p>
+  <div id="thumbs"></div>
+  <h3>The slices look at the body from</h3>
+  <div class="seg" id="plane"><button data-v="top">Top</button><button data-v="front">Front</button><button data-v="side">Side</button></div>
+  <h3>The first picture is nearest the</h3>
+  <div class="seg" id="first"><button data-v="0"></button><button data-v="1"></button></div>
+  <label class="line"><span>Straighten uneven slices<small>Helps with photos of film</small></span><input type="checkbox" id="align" class="sw"></label>
+  <details><summary>Real measurements, if you know them</summary>
+    <label class="line"><span>Width of one picture (mm)</span><input type="number" id="mmW" inputmode="decimal" min="10" max="2000"></label>
+    <label class="line"><span>Gap between slices (mm)</span><input type="number" id="mmG" inputmode="decimal" min="0.1" max="50" step="0.1"></label>
+    <p>These are guesses until you change them. If the model looks squashed or too long, you can also stretch it later under Look.</p>
+  </details>
+  <button class="big" id="prepGo">Build 3D model</button>
+</main>
+
+<main id="view" hidden>
+  <canvas id="gl"></canvas><canvas id="flat" hidden></canvas>
+  <div id="top"><button class="back pill">Close</button><button id="face" class="pill"></button></div>
+  <div id="flatBar" hidden><div class="seg" id="flatPlane"><button data-v="top">Top</button><button data-v="front">Front</button><button data-v="side">Side</button></div><input type="range" id="flatPos" min="0" max="1" step=".002" aria-label="Move through the slices"></div>
+  <div id="toast" role="status"></div>
+  <nav id="bar">
+    <button data-sheet="look"><svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg>Look</button>
+    <button data-sheet="slice"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 3v18M12 12l8-4.5"/></svg>Cut open</button>
+    <button id="mode" class="main"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg><span id="modeText">Slices</span></button>
+    <button data-sheet="part"><svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="5"/></svg>Pick a part</button>
+    <button data-sheet="save"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 11L12 15.5l4.5-4.5M5 20h14"/></svg>Save</button>
+  </nav>
+  <section class="sheet" id="sheet-look" hidden>
+    <header><h2>Look</h2><button class="done">Done</button></header>
+    <div class="seg" id="look"><button data-v="0">Solid</button><button data-v="1">See-through</button><button data-v="2">Bright parts</button></div>
+    <label class="line"><span>Peel off outer layers</span><input type="range" id="peel" min="0" max="40" step=".25"></label>
+    <label class="line"><span>Hide faint tissue</span><input type="range" id="iso" min="8" max="220" step="1"></label>
+    <label class="line"><span>Brightness</span><input type="range" id="bright" min=".5" max="2.2" step=".01"></label>
+    <label class="line"><span>Stretch</span><input type="range" id="stretch" min="-1" max="1" step=".01"></label>
+    <button class="link" id="lookReset">Reset look</button>
+  </section>
+  <section class="sheet" id="sheet-slice" hidden>
+    <header><h2>Cut open</h2><button class="done">Done</button></header>
+    <label class="cutl"><span>Front</span><input type="range" id="cutP" min="-1" max="1" step=".005" aria-label="Cut from front or back"><span>Back</span></label>
+    <label class="cutl"><span id="cutA">Right</span><input type="range" id="cutL" min="-1" max="1" step=".005" aria-label="Cut from the sides"><span id="cutB">Left</span></label>
+    <label class="cutl"><span>Top</span><input type="range" id="cutS" min="-1" max="1" step=".005" aria-label="Cut from top or bottom"><span>Bottom</span></label>
+    <button class="link" id="cutReset">Close it up again</button>
+  </section>
+  <section class="sheet" id="sheet-part" hidden>
+    <header><h2>Pick a part</h2><button class="done">Done</button></header>
+    <p id="partMsg">Tap the part you want in the slice above.</p>
+    <label class="line"><span>Spread further</span><input type="range" id="reach" min="6" max="110" step="1"></label>
+    <label class="line"><span>Separate from the rest</span><input type="range" id="split" min="0" max="8" step=".25"></label>
+    <div class="seg" id="partShow"><button data-v="1">Coloured</button><button data-v="2">In glass</button><button data-v="3">On its own</button></div>
+    <button class="link" id="partClear">Clear part</button>
+  </section>
+  <section class="sheet" id="sheet-save" hidden>
+    <header><h2>Save</h2><button class="done">Done</button></header>
+    <label class="line"><span>Name</span><input type="text" id="name" maxlength="60"></label>
+    <button class="row" id="saveApp"><b>Save in the app</b>Open it again without the scan files</button>
+    <button class="row" id="savePng"><b>Save a picture</b>What you see now, as an image</button>
+    <button class="row" id="saveStl"><b>Save for 3D printing</b>The 3D shape as an STL file</button>
+  </section>
+</main>
+
+<div id="busy" hidden><div><canvas id="busyArt" width="200" height="200"></canvas><p id="busyText" role="status"></p><div id="load"><i id="loadBar"></i></div></div></div>
+<input type="file" id="fFiles" multiple hidden><input type="file" id="fPics" accept="image/*" multiple hidden><input type="file" id="fSheet" accept="image/*" multiple hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>
