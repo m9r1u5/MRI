@@ -14,6 +14,7 @@ Turns MRI scan pictures into a 3D model on your phone. Turn it, peel off the out
 |---|---|---|
 | **Scan files** | DICOM files from the hospital CD, or a ZIP of the CD | Best. Real sizes, and left and right are known |
 | **Separate pictures** | JPG or PNG, one per slice, 10 or more | Good. Sizes are a guess, so you may need Stretch |
+| **Mixed close-ups of film** | Under Separate pictures: photos of head film from different directions | Roughest. The app sorts them into top, front and side, cuts out the main slice and lines them up. Head scans only |
 | **Film or sheet** | A photo of a film or page with rows of slices | Rougher, depends on the photo |
 
 One single slice has no depth, so it can't become a 3D model. With ordinary pictures the left and right side can be swapped, because pictures don't record it.
@@ -25,6 +26,7 @@ One single slice has no depth, so it can't become a 3D model. With ordinary pict
 | `index.html`, `style.css` | Screens and look |
 | `app.js` | Opening files, controls, saving, install and update |
 | `worker.js` | Reads the scans, joins the slices, finds the body, picks parts, makes the STL |
+| `sort.js`, `sort.bin` | Sorts and cuts out mixed close-up photos of head film. The scripts that trained it are in `tools/` |
 | `render.js` | Draws the 3D model (WebGL 2) |
 | `sample.bin` | The sample brain |
 | `vendor/` | Decoders for compressed scan files. `tools/` holds their build inputs (esbuild) |

@@ -1,5 +1,6 @@
 /* Background work: reads scan files, stacks the slices into a solid block, finds the body, picks parts, makes the 3D print file. */
 import { unzipSync, gunzipSync, inflateSync, dicomParser as dp, LosslessDecoder } from "./vendor/decoders.js";
+import { loadNet, look, groups, assemble } from "./sort.js";
 
 const say = (text, part) => postMessage({ progress: text, part });
 let series = [];                    // scans found in the opened files
@@ -156,9 +157,9 @@ async function fromSeries({ i }) {
   o[0].known = !!m.ori; o[0].scaled = !!m.ps; o[0].skipped = skip.length; return o;
 }
 const AXES = { top: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], front: [[1, 0, 0], [0, 0, -1], [0, 1, 0]], side: [[0, 1, 0], [0, 0, -1], [-1, 0, 0]] };
-async function fromPictures({ slices, w, h, width, gap, plane, reverse, align }) {
+async function fromPictures({ slices, w, h, width, gap, plane, reverse, align, at }) {
   let data = slices.map(b => new Uint8Array(b)); if (reverse) data.reverse(); if (align) data = lineUp(data, w, h);
-  const o = build({ data, w, h, sx: width / w, sy: width / w, z: data.map((_, i) => i * gap), axes: AXES[plane] }); o[0].known = false; return o;
+  const o = build({ data, w, h, sx: width / w, sy: width / w, z: at ? at.map(v => (v - at[0]) * gap) : data.map((_, i) => i * gap), axes: AXES[plane], rough: !!at }); o[0].known = false; return o;
 }
 async function fromSaved({ gz, buf, nx, ny, nz, vox, axes, known, gapVox }) { const R = buf ? new Uint8Array(buf) : gunzipSync(new Uint8Array(gz)); const o = finish(R, nx, ny, nz, vox, axes, gapVox); o[0].known = known; return o; }
 
@@ -178,7 +179,7 @@ function lineUp(data, w, h) {                                    // removes smal
   return data.map((d, k) => { const dx = Math.round(jx[k]), dy = Math.round(jy[k]); if (!dx && !dy) return d; const o = new Uint8Array(w * h); for (let y = 0; y < h; y++) { const Y = y + dy; if (Y < 0 || Y >= h) continue; for (let x = 0; x < w; x++) { const X = x + dx; if (X >= 0 && X < w) o[y * w + x] = d[Y * w + X]; } } return o; });
 }
 
-function build({ data, w, h, sx, sy, z, axes }) {
+function build({ data, w, h, sx, sy, z, axes, rough }) {
   say("Building the 3D block", .52);
   const [lo, hi] = range(data), k = 255 / (hi - lo), N = data.length;
   // crop to where there is something to see
@@ -211,7 +212,7 @@ function build({ data, w, h, sx, sy, z, axes }) {
     if (far && made !== g) { mv = motion(a, b, nx, ny); made = g; say("Joining the slices", .7 + .08 * g / N); }
     for (let y = 0, q = 0; y < ny; y++) for (let x = 0; x < nx; x++, q++) { const u = mv ? mv.x[q] : 0, v = mv ? mv.y[q] : 0; R[o + q] = (mv ? get(a, x - t * u, y - t * v) * (1 - t) + get(b, x + (1 - t) * u, y + (1 - t) * v) * t : a[q] * (1 - t) + b[q] * t) + .5; }
   }
-  return finish(R, nx, ny, nz, vox, axes, ez / (N - 1) / vox);
+  return finish(R, nx, ny, nz, vox, axes, ez / (N - 1) / vox * (rough ? 1.8 : 1));
 }
 
 function motion(a, b, nx, ny) {                                   // how far each spot moves between two neighbouring slices (demons registration, coarse to fine)
@@ -296,6 +297,22 @@ function finish(R, nx, ny, nz, vox, axes, gapVox = 1) {
   return [{ nx, ny, nz, vox, axes, dmax, pad: PAD * wv, iso, deep: Math.min(deep - PAD * wv, dmax - PAD * wv - 1), tex, part: [wx, wy, wz] }, [tex.buffer]];
 }
 
+/* ================= mixed close-up photos of film ================= */
+let photos = [], found = [];
+async function sortPhotos({ list }) {
+  await loadNet(); photos = list.map(p => ({ g: new Uint8Array(p.g), w: p.w, h: p.h })); const R = photos.map((p, i) => { if (i % 3 === 0) say(`Looking at photo ${i + 1} of ${photos.length}`, i / photos.length); return look(p); });
+  found = groups(R); const used = new Set(found.flatMap(s => s.l.map(r => r.i))), n = R.length, sd = k => { const v = R.map((r, i) => r[k] / (k === "s" ? 1 / photos[i].h : photos[i][k === "x" ? "w" : "h"])), m = v.reduce((a, b) => a + b, 0) / n; return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / n) / (k === "s" ? m : 1); };
+  const info = found.map((s, i) => { const r = s.l[s.l.length >> 1], p = photos[r.i]; return { i, cls: s.cls, con: s.con, n: s.l.length, first: Math.min(...s.l.map(r => r.i)) + 1, last: Math.max(...s.l.map(r => r.i)) + 1, thumb: small(p.g, p.w, p.h) }; });
+  // pictures saved straight from a computer have a pure black edge, photos of film don't
+  const black = photos.filter(p => { let d = 0, c = 0; for (let x = 0; x < p.w; x += 3) { d += (p.g[x] < 12) + (p.g[(p.h - 1) * p.w + x] < 12); c += 2; } for (let y = 0; y < p.h; y += 3) { d += (p.g[y * p.w] < 12) + (p.g[y * p.w + p.w - 1] < 12); c += 2; } return d > c * .7; }).length / n, clean = black > .6 && new Set(found.map(s => s.cls)).size < 2;
+  return [{ info, clean, left: n - used.size, uneven: Math.max(sd("x"), sd("y"), sd("s") / 2), looks: R.map(r => [r.cls, r.con, Math.round(r.pos), +r.sure.toFixed(2)]) }, info.map(x => x.thumb.data.buffer)];
+}
+async function cutSet({ i }) {
+  say("Cutting out the slices", .05); const s = found[i], a = assemble(photos, s, p => say("Lining up the slices", .2 + p * .75)); if (!a) throw new Error("Too few different slices in this group."); let { slices, z, from } = a;
+  if (s.cls === 1) { slices.reverse(); from.reverse(); z = z.map(v => -v).reverse(); }
+  return [{ w: a.w, h: a.h, slices, z, from }, slices.map(x => x.buffer)];
+}
+
 /* ================= pick one part ================= */
 async function pick({ at, reach, split }) {                       // at: 0..1 position in the block
   const { W, B, wx, wy, wz, wv } = V.work, n = W.length, nn = wx * wy, c = [at[0] * wx | 0, at[1] * wy | 0, at[2] * wz | 0].map((v, i) => Math.max(1, Math.min([wx, wy, wz][i] - 2, v)));
@@ -341,4 +358,4 @@ async function mesh({ what, iso, peel, lo, hi, stretch }) {
 }
 async function raw() { const R = V.R.slice(); return [{ R, nx: V.nx, ny: V.ny, nz: V.nz, vox: V.vox, axes: V.axes, gapVox: V.gapVox }, [R.buffer]]; }
 
-const JOBS = { openFiles, fromSeries, fromPictures, fromSaved, pick, mesh, raw };
+const JOBS = { sortPhotos, cutSet, openFiles, fromSeries, fromPictures, fromSaved, pick, mesh, raw };

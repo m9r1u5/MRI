@@ -6,6 +6,12 @@
 
 Fonov V, Evans AC, Botteron K, et al. *Unbiased average age-appropriate atlases for pediatric studies.* NeuroImage 2011.
 
+**Photo sorting** (`sort.bin`): a small network made for this app, trained on simulated film photos. They were made from these openly licensed head scans, and the average head outline comes from the same scans. No scans from users were used.
+
+- MRHead sample data, 3D Slicer (3D Slicer License)
+- SPL/NAC Brain Atlas, T1 and T2 head scans, Surgical Planning Laboratory, Brigham and Women's Hospital (3D Slicer License)
+- pydeface test scan ds000031 and average head (MIT License, Copyright (c) 2015)
+
 ## dicomParser 1.8.21 (reads DICOM files)
 
 ```

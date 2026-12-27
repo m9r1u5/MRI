@@ -1,5 +1,5 @@
 import { Renderer, blockSize, peelLevel } from "./render.js";
-const VERSION = "1.0.0", REPO = "m9r1u5/MRI", APK = "MRI-3D.apk";
+const VERSION = "1.1.0", REPO = "m9r1u5/MRI", APK = "MRI-3D.apk";
 const $ = id => document.getElementById(id), native = !!window.Capacitor?.isNativePlatform?.(), all = s => document.querySelectorAll(s);
 const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), text = (tag, t) => { const e = document.createElement(tag); e.textContent = t; return e; };
@@ -58,7 +58,7 @@ function showSeries(info) {
     const b = document.createElement("button"), c = document.createElement("canvas"); if (s.thumb) { c.width = s.thumb.w; c.height = s.thumb.h; c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(s.thumb.data), s.thumb.w, s.thumb.h), 0, 0); }
     const t = document.createElement("span"); t.append(text("b", s.desc || "Unnamed scan"), [`${s.n} slices`, s.gap ? `${s.gap.toFixed(1)} mm apart` : "", FACING[s.plane]].filter(Boolean).join(", ")); if (s.fail) t.append(". Can't be read."); else if (!k && info.length > 1) t.append(document.createElement("br"), text("em", "Best for 3D")); b.append(c, t); b.disabled = s.fail;
     b.onclick = () => run("Opening the slices", async () => { const v = await ask("fromSeries", { i: s.i }); openVolume(v, s.desc || "MRI scan"); if (v.skipped) tell(`${v.skipped} damaged slices were left out.`); }); box.append(b);
-  });
+  }); $("asIs").hidden = true;
 }
 
 /* ---------- pictures ---------- */
@@ -69,11 +69,28 @@ const grey = (d, n) => { const o = new Uint8Array(n); for (let i = 0; i < n; i++
 async function openPictures(files) { if (!files.length) return; if (files.length < 3) { await openSheets(files); return; } await run("Opening the pictures", () => addPictures(files.map(f => ({ name: f.name, blob: f })))); }
 async function addPictures(list) {
   list.sort((a, b) => natural.compare(a.name, b.name)); const got = []; let bad = 0;
-  for (const [i, f] of list.entries()) { busy(`Opening picture ${i + 1} of ${list.length}`, i / list.length); const p = await decode(f.blob, 400); if (p) got.push({ name: f.name, g: grey(p.g.getImageData(0, 0, p.w, p.h).data, p.w * p.h), w: p.w, h: p.h }); else bad++; }
+  for (const [i, f] of list.entries()) { busy(`Opening picture ${i + 1} of ${list.length}`, i / list.length); const p = await decode(f.blob, 720); if (p) got.push({ name: f.name, g: grey(p.g.getImageData(0, 0, p.w, p.h).data, p.w * p.h), w: p.w, h: p.h }); else bad++; }
   const sizes = {}; for (const p of got) sizes[p.w + "x" + p.h] = (sizes[p.w + "x" + p.h] || 0) + 1; const top = Object.entries(sizes).sort((a, b) => b[1] - a[1])[0]; if (!top) throw new Error("Those pictures could not be opened. Use JPG or PNG pictures."); const [w, h] = top[0].split("x").map(Number);
+  const every = got;
   pics = got.filter(p => p.w === w && p.h === h); const odd = got.length - pics.length; from = "pictures"; if (pics.length < 3) throw new Error("A 3D model needs at least 3 slices of the same size, and 10 or more for a good shape.");
-  showPrep([odd && `${odd} of a different size left out.`, bad && `${bad} could not be opened.`].filter(Boolean).join(" "));
+  showPrep([odd && `${odd} of a different size left out.`, bad && `${bad} could not be opened.`].filter(Boolean).join(" ")); raw = every; plan = null; $("sortBtn").hidden = false; await sortThem(true);
 }
+
+/* ---------- mixed close-up photos ---------- */
+let raw = [], plan = null;                                       // plan: places in millimetres after sorting
+const VIEW = ["Top view", "Front view", "Side view"], KIND = ["fluid looks dark, brain core looks light", "fluid looks bright", "fluid looks dark, brain core looks grey"], DIR = ["top", "front", "side"];
+async function sortThem(auto) {
+  const r = await ask("sortPhotos", { list: raw.map(p => ({ g: p.g, w: p.w, h: p.h })) }); window.__sort = r;
+  if (!r.info.length || auto && (r.clean || r.info.length < 2 && r.uneven < .035)) { if (!auto) { $("prepInfo").textContent = "These could not be sorted. Sorting needs clear photos of head scans, at least 4 in each direction."; $("prep").scrollTop = 0; } return; }
+  show("pick1"); $("pick1").scrollTop = 0; $("serInfo").textContent = `Your photos are sorted into ${r.info.length === 1 ? "one group" : r.info.length + " groups"}. Each group makes its own model. Pick one.${r.left ? ` ${r.left} photos did not fit a group.` : ""}`; $("asIs").hidden = false; const box = $("series"); box.replaceChildren();
+  r.info.forEach((s, k) => {
+    const b = document.createElement("button"), c = document.createElement("canvas"); c.width = s.thumb.w; c.height = s.thumb.h; c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(s.thumb.data), s.thumb.w, s.thumb.h), 0, 0);
+    const t = document.createElement("span"); t.append(text("b", VIEW[s.cls]), `${s.n} photos, between number ${s.first} and ${s.last}. In these, ${KIND[s.con]}.`); if (!k && r.info.length > 1) t.append(document.createElement("br"), text("em", "Best for 3D")); b.append(c, t);
+    b.onclick = () => run("Cutting out the slices", async () => { const a = await ask("cutSet", { i: s.i }); pics = a.slices.map((g, j) => ({ g, w: a.w, h: a.h, at: a.z[j], no: a.from[j] + 1 })); from = "sorted"; O.plane = DIR[s.cls]; O.first = 0; showPrep(s.cls === 2 ? "Side pictures don't show which side of the head they are from, so check that the order looks right." : ""); }); box.append(b);
+  });
+}
+$("sortBtn").onclick = () => run("Looking at the photos", () => sortThem(false));
+$("asIs").onclick = () => { const p = raw[0], m = raw.filter(q => q.w === p.w && q.h === p.h); pics = m.map(q => ({ ...q, out: false })); from = "pictures"; showPrep(""); };
 
 /* ---------- one photo with many slices ---------- */
 let sheets = [], sh = null, rows = 5, cols = 4, corner = [];
@@ -118,12 +135,13 @@ const O = { plane: "top", first: 0 }, ENDS = { top: ["Feet end", "Head end"], fr
 let note = "";
 function showPrep(n) {
   note = n; show("prep"); $("prep").scrollTop = 0; const box = $("thumbs"); box.replaceChildren(); box.scrollTop = 0;
-  pics.forEach((p, i) => { const b = document.createElement("button"), c = document.createElement("canvas"), s = Math.min(1, 130 / Math.max(p.w, p.h)); c.width = p.w * s; c.height = p.h * s; const d = new ImageData(c.width, c.height); for (let y = 0, o = 0; y < c.height; y++) for (let x = 0; x < c.width; x++, o += 4) { d.data[o] = d.data[o + 1] = d.data[o + 2] = p.g[(y / s | 0) * p.w + (x / s | 0)]; d.data[o + 3] = 255; } c.getContext("2d").putImageData(d, 0, 0); b.append(c, text("i", i + 1)); b.onclick = () => { p.out = !p.out; prepSync(b, p); }; box.append(b); b.classList.toggle("out", !!p.out); b.setAttribute("aria-label", `Slice ${i + 1}`); });
-  $("align").checked = from === "sheet"; $("mmW").value = Math.round(240 * pics[0].w / Math.max(pics[0].w, pics[0].h)); $("mmG").value = clamp(170 / pics.length, 1, 6).toFixed(1); prepSync();
+  pics.forEach((p, i) => { const b = document.createElement("button"), c = document.createElement("canvas"), s = Math.min(1, 130 / Math.max(p.w, p.h)); c.width = p.w * s; c.height = p.h * s; const d = new ImageData(c.width, c.height); for (let y = 0, o = 0; y < c.height; y++) for (let x = 0; x < c.width; x++, o += 4) { d.data[o] = d.data[o + 1] = d.data[o + 2] = p.g[(y / s | 0) * p.w + (x / s | 0)]; d.data[o + 3] = 255; } c.getContext("2d").putImageData(d, 0, 0); b.append(c, text("i", p.no || i + 1)); b.onclick = () => { p.out = !p.out; prepSync(b, p); }; box.append(b); b.classList.toggle("out", !!p.out); b.setAttribute("aria-label", `Slice ${i + 1}`); });
+  $("sortBtn").hidden = from !== "pictures"; $("align").checked = from === "sheet"; $("align").parentElement.hidden = from === "sorted"; $("mmW").value = Math.round(240 * pics[0].w / Math.max(pics[0].w, pics[0].h)); $("mmG").value = clamp(170 / pics.length, 1, 6).toFixed(1); if (from === "sorted") { $("mmW").value = pics[0].w; $("mmG").value = ((pics.at(-1).at - pics[0].at) / (pics.length - 1)).toFixed(1); } prepSync();
 }
-function prepSync(b, p) { if (b) b.classList.toggle("out", p.out); const n = pics.filter(q => !q.out).length; $("prepInfo").textContent = `${n} slices, in order. Tap one to leave it out, such as a blank or an overview picture. ${n < 10 ? "With so few, the model will be rough. " : ""}${note}`; $("prepGo").disabled = n < 3; for (const x of $("plane").children) x.classList.toggle("on", x.dataset.v === O.plane); for (const x of $("first").children) { x.textContent = ENDS[O.plane][x.dataset.v]; x.classList.toggle("on", +x.dataset.v === O.first); } }
+function prepSync(b, p) { if (b) b.classList.toggle("out", p.out); const n = pics.filter(q => !q.out).length; $("prepInfo").textContent = `${n} slices, in order${from === "sorted" ? " (numbers are your photos)" : ""}. Tap one to leave it out, such as a blank or an overview picture. ${n < 10 ? "With so few, the model will be rough. " : ""}${note}`; $("prepGo").disabled = n < 3; for (const x of $("plane").children) x.classList.toggle("on", x.dataset.v === O.plane); for (const x of $("first").children) { x.textContent = ENDS[O.plane][x.dataset.v]; x.classList.toggle("on", +x.dataset.v === O.first); } }
 for (const b of $("plane").children) b.onclick = () => { O.plane = b.dataset.v; O.first = 0; prepSync(); }; for (const b of $("first").children) b.onclick = () => { O.first = +b.dataset.v; prepSync(); };
-$("prepGo").onclick = () => run("Stacking the slices", async () => { const use = pics.filter(p => !p.out); const v = await ask("fromPictures", { slices: use.map(p => p.g.buffer.slice(0)), w: use[0].w, h: use[0].h, width: clamp(+$("mmW").value || 240, 10, 2000), gap: clamp(+$("mmG").value || 4, .1, 50), plane: O.plane, reverse: O.first === 1, align: $("align").checked }); openVolume(v, "MRI scan"); });
+function spacing(use) { const g = clamp(+$("mmG").value || 4, .1, 50); if (from !== "sorted") return { gap: g }; const a = (pics.at(-1).at - pics[0].at) / (pics.length - 1), z = use.map(p => p.at); return { gap: g / a, at: O.first ? z.map(v => -v).reverse() : z }; }
+$("prepGo").onclick = () => run("Stacking the slices", async () => { const use = pics.filter(p => !p.out); const v = await ask("fromPictures", { slices: use.map(p => p.g.buffer.slice(0)), w: use[0].w, h: use[0].h, width: clamp(+$("mmW").value || 240, 10, 2000), ...spacing(use), plane: O.plane, reverse: O.first === 1, align: $("align").checked }); openVolume(v, "MRI scan"); });
 
 /* ---------- 3D view ---------- */
 let R = null, vol = null, mask = null, flat = false, S = {}, dirty = false, moving = 0, partAt = null;
