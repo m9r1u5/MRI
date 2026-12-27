@@ -1,5 +1,5 @@
 /* Keeps the whole app on the phone. For an update: change V here, VERSION in app.js and version.json. */
-const V = "1.1.0", CACHE = "mri3d-" + V;
+const V = "1.1.1", CACHE = "mri3d-" + V;
 const FILES = ["./", "index.html", "style.css", "app.js", "render.js", "worker.js", "sort.js", "sort.bin", "sample.bin", "manifest.json", "version.json", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
   "vendor/decoders.js", "vendor/jpeg2000.js", "vendor/openjpegwasm_decode.wasm", "vendor/jpegls.js", "vendor/charlswasm_decode.wasm"];
 self.addEventListener("install", e => e.waitUntil((async () => { await (await caches.open(CACHE)).addAll(FILES.map(u => new Request(u, { cache: "reload" }))); if (!self.registration.active) self.skipWaiting(); })()));

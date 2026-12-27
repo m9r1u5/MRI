@@ -72,15 +72,15 @@
 </main>
 
 <main id="view" hidden>
-  <canvas id="gl"></canvas><canvas id="flat" hidden></canvas>
+  <div id="gl"></div><canvas id="flat" hidden></canvas>
   <div id="top"><button class="back pill">Close</button><button id="face" class="pill"></button></div>
   <div id="flatBar" hidden><div class="seg" id="flatPlane"><button data-v="top">Top</button><button data-v="front">Front</button><button data-v="side">Side</button></div><input type="range" id="flatPos" min="0" max="1" step=".002" aria-label="Move through the slices"></div>
   <div id="toast" role="status"></div>
   <nav id="bar">
     <button data-sheet="look"><svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg>Look</button>
-    <button data-sheet="slice"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 3v18M12 12l8-4.5"/></svg>Cut open</button>
+    <button data-sheet="slice"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 3v18M12 12l8-4.5"/></svg>Cut</button>
     <button id="mode" class="main"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg><span id="modeText">Slices</span></button>
-    <button data-sheet="part"><svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="5"/></svg>Pick a part</button>
+    <button data-sheet="part"><svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="5"/></svg>Part</button>
     <button data-sheet="save"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 11L12 15.5l4.5-4.5M5 20h14"/></svg>Save</button>
   </nav>
   <section class="sheet" id="sheet-look" hidden>

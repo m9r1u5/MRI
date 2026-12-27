@@ -1,5 +1,5 @@
-import { Renderer, blockSize, peelLevel } from "./render.js";
-const VERSION = "1.1.0", REPO = "m9r1u5/MRI", APK = "MRI-3D.apk";
+import { Renderer, SimpleRenderer, blockSize, peelLevel } from "./render.js";
+const VERSION = "1.1.1", REPO = "m9r1u5/MRI", APK = "MRI-3D.apk";
 const $ = id => document.getElementById(id), native = !!window.Capacitor?.isNativePlatform?.(), all = s => document.querySelectorAll(s);
 const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), text = (tag, t) => { const e = document.createElement(tag); e.textContent = t; return e; };
@@ -144,10 +144,14 @@ function spacing(use) { const g = clamp(+$("mmG").value || 4, .1, 50); if (from 
 $("prepGo").onclick = () => run("Stacking the slices", async () => { const use = pics.filter(p => !p.out); const v = await ask("fromPictures", { slices: use.map(p => p.g.buffer.slice(0)), w: use[0].w, h: use[0].h, width: clamp(+$("mmW").value || 240, 10, 2000), ...spacing(use), plane: O.plane, reverse: O.first === 1, align: $("align").checked }); openVolume(v, "MRI scan"); });
 
 /* ---------- 3D view ---------- */
-let R = null, vol = null, mask = null, flat = false, S = {}, dirty = false, moving = 0, partAt = null;
+let R = null, vol = null, mask = null, flat = false, S = {}, dirty = false, partAt = null;
 let map = null;                              // which side of the block is which side of the body
+const drawKey = "mri-draw-" + VERSION, remember = v => { try { localStorage.setItem(drawKey, v); } catch {} }, recall = () => { try { return +localStorage.getItem(drawKey) || 0; } catch { return 0; } };
+let losses = recall();                                           // how often the graphics chip gave up: twice means use the backup from now on
+function startDrawing() { if (R && !R.dead) return; if (losses < 2) try { R = new Renderer($("gl"), lost); return; } catch (e) { console.warn(e.message); } R = new SimpleRenderer($("gl")); }
+function lost() { if (!document.hidden) { losses++; remember(losses); } setTimeout(() => { if (!vol) return; startDrawing(); R.setVolume(vol); if (mask) R.setPart(mask); redraw(); tell(R.simple ? "This phone's graphics had trouble, so a simpler drawing is used." : "The drawing was restarted."); }, 350); }
 function openVolume(v, name) {
-  if (!R) { R = new Renderer($("gl")); R.onback = redraw; } vol = v; mask = null; partAt = null; R.setVolume(v); map = [0, 1, 2].map(() => null); const left = [0, 1, 2];
+  startDrawing(); vol = v; mask = null; partAt = null; R.setVolume(v); map = [0, 1, 2].map(() => null); const left = [0, 1, 2];
   const pairs = []; for (let b = 0; b < 3; b++) for (let p = 0; p < 3; p++) pairs.push([Math.abs(v.axes[b][p]), b, p]); pairs.sort((a, b) => b[0] - a[0]); for (const [, b, p] of pairs) if (!map[p] && left.includes(b)) { map[p] = { b, s: v.axes[b][p] < 0 ? -1 : 1 }; left.splice(left.indexOf(b), 1); }
   S = { look: 0, peel: 0, iso: v.iso, bright: 1, stretch: 0, cut: [0, 0, 0], show: 1, reach: 52, split: 2.5, plane: v.plane || "top", pos: { top: .5, front: .5, side: .5 } }; $("peel").max = Math.max(4, Math.min(40, Math.floor(v.deep * .8))); $("name").value = name.replace(/[^\p{L}\p{N} ._-]/gu, " ").trim().slice(0, 60);
   resetView(); setFlat(false); show("view"); sheet(null); viewSync(); redraw(); tell("Drag to turn, pinch to zoom"); if (window.__t) window.__t();
@@ -159,13 +163,13 @@ function rot() { const o = new Float32Array(9); screenAxes().forEach((a, i) => {
 const stretch = () => Math.pow(3, S.stretch);
 function limits() { const lo = [0, 0, 0], hi = [1, 1, 1]; [1, 1, -1].forEach((dir, p) => { const c = S.cut[p]; if (!c) return; const { b, s } = map[p], low = c * dir * s < 0, a = Math.abs(c) * .97; if (low) lo[b] = a; else hi[b] = 1 - a; }); return { lo, hi }; }
 /* cut sliders: dragging towards a name cuts that side away */
-function state(scale, steps) { const up = sheetOpen ? $("sheet-" + sheetOpen).offsetHeight : 0, H = $("gl").clientHeight, m = Math.min($("gl").clientWidth, H), wide = innerWidth > innerHeight; const fit = up && !wide ? Math.min(1, (H - up) * .98 / m) : 1, y = up && !wide ? up / m : .06; return { rot: rot(), zoom: cam.zoom * fit, pan: [cam.pan[0] - (up && wide ? $("sheet-" + sheetOpen).offsetWidth / m : 0), cam.pan[1] + y], iso: S.iso, peel: S.peel, bright: S.bright, mode: S.look, part: mask ? S.show : 0, ...limits(), stretch: stretch(), scale, steps }; }
-function redraw() { dirty = true; } const move = () => { moving = performance.now(); dirty = true; };
-let sharp = false; const dpr = () => Math.min(devicePixelRatio || 1, 2);
-function frame(now) {
-  requestAnimationFrame(frame); if (screen !== "view" || !vol) return; if (window.__hold) return;
+function state() { const up = sheetOpen ? $("sheet-" + sheetOpen).offsetHeight : 0, H = $("gl").clientHeight, m = Math.min($("gl").clientWidth, H), wide = innerWidth > innerHeight; const fit = up && !wide ? Math.min(1, (H - up) * .98 / m) : 1, y = up && !wide ? up / m : .06; return { rot: rot(), zoom: cam.zoom * fit, pan: [cam.pan[0] - (up && wide ? $("sheet-" + sheetOpen).offsetWidth / m : 0), cam.pan[1] + y], iso: S.iso, peel: S.peel, bright: S.bright, mode: S.look, part: mask ? S.show : 0, ...limits(), stretch: stretch() }; }
+function redraw() { dirty = true; } const move = () => { dirty = true; };
+const dpr = () => Math.min(devicePixelRatio || 1, 2);
+function frame() {
+  requestAnimationFrame(frame); if (screen !== "view" || !vol) return;
   if (flat) { if (dirty) { dirty = false; drawFlat(); } return; }
-  const live = now - moving < 180; if (dirty) { dirty = false; sharp = !live; R.draw(state(live ? dpr() * .5 : dpr(), live ? 230 : 430)); faceSync(); } else if (!live && !sharp) { sharp = true; R.draw(state(dpr(), 430)); }
+  try { if (dirty) { dirty = false; R.ask(state()); faceSync(); } R.step(); } catch (e) { console.warn(e.message); if (!R.simple) { losses = 2; remember(2); R.dead = true; lost(); } }
 }
 requestAnimationFrame(frame); addEventListener("resize", () => { redraw(); if (screen === "cut") drawCut(); });
 const VIEWS = [["Front", 0, 0], ["Left side", Math.PI / 2, 0], ["Back", Math.PI, 0], ["Right side", -Math.PI / 2, 0], ["Top", 0, Math.PI / 2], ["Bottom", 0, -Math.PI / 2]];
@@ -205,7 +209,7 @@ $("mode").onclick = () => setFlat(!flat); $("flatPos").oninput = e => { S.pos[S.
 /* ---------- pick a part ---------- */
 function tapFlat(cx, cy) { const f = flatBox, r = $("flat").getBoundingClientRect(), u = (cx - r.left - f.x) / f.dw, v = (cy - r.top - f.y) / f.dh; if (u < 0 || v < 0 || u > 1 || v > 1) return; const p = [0, 0, 0]; p[f.A.b] = f.fa ? u : 1 - u; p[f.B.b] = f.fb ? v : 1 - v; p[f.C.b] = f.t; partAt = p; doPick(true); }
 function tap3D(cx, cy) {
-  const c = $("gl"), r = c.getBoundingClientRect(), s = state(1, 1), W = c.clientWidth, H = c.clientHeight, m = Math.min(W, H), x = (((cx - r.left) / W * 2 - 1) * W / m - s.pan[0]) / s.zoom, y = ((1 - (cy - r.top) / H * 2) * H / m - s.pan[1]) / s.zoom, M = s.rot, d = blockSize(vol, s.stretch), pl = peelLevel(vol, S.peel) * 255, N = [vol.nx, vol.ny, vol.nz];
+  const c = $("gl"), r = c.getBoundingClientRect(), s = state(), W = c.clientWidth, H = c.clientHeight, m = Math.min(W, H), x = (((cx - r.left) / W * 2 - 1) * W / m - s.pan[0]) / s.zoom, y = ((1 - (cy - r.top) / H * 2) * H / m - s.pan[1]) / s.zoom, M = s.rot, d = blockSize(vol, s.stretch), pl = peelLevel(vol, S.peel) * 255, N = [vol.nx, vol.ny, vol.nz];
   for (let t = 1.6; t > -1.6; t -= .004) { const q = [0, 1, 2].map(i => (M[i] * x + M[3 + i] * y + M[6 + i] * t) / d[i] + .5); if (q.some((v, i) => v < s.lo[i] || v > s.hi[i])) continue; const g = q.map((v, i) => Math.min(N[i] - 1, v * N[i] | 0)), o = ((g[2] * N[1] + g[1]) * N[0] + g[0]) * 4; if (vol.tex[o + 1] > S.iso && vol.tex[o + 2] > pl + 2) { partAt = q.map((v, i) => clamp(v - M[6 + i] * .012 / d[i], 0, 1)); doPick(true); return; } } tell("Tap on the model.");
 }
 let picking = false, again = false;
@@ -240,7 +244,7 @@ async function give(blob, name) {                                 // phone app: 
   const f = new File([blob], name, { type: blob.type }); if (iOS && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === "AbortError") return; } }
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); tell("Saved to your downloads.");
 }
-const shot = (type, q) => new Promise(ok => { const s = sheetOpen; if (!flat) { sheetOpen = null; const st = state(dpr(), 430); sheetOpen = s; R.draw(st); $("gl").toBlob(ok, type, q); } else { sheetOpen = null; drawFlat(); $("flat").toBlob(b => { sheetOpen = s; drawFlat(); ok(b); }, type, q); } });
+const shot = async (type, q) => { const s = sheetOpen; sheetOpen = null; if (!flat) { const st = state(); sheetOpen = s; const b = await R.snap(st, type, q); redraw(); return b; } drawFlat(); return new Promise(ok => $("flat").toBlob(b => { sheetOpen = s; drawFlat(); ok(b); }, type, q)); };
 $("savePng").onclick = () => run("Saving the picture", async () => { await give(await shot("image/png"), fileName(".png")); redraw(); });
 $("saveStl").onclick = () => run("Making the 3D print file", async () => { const r = await ask("mesh", { what: mask && S.show === 3 ? "part" : "all", iso: S.iso, peel: S.peel, ...limits(), stretch: stretch() }); await give(new Blob([r.stl], { type: "model/stl" }), fileName(".stl")); });
 const db = () => new Promise((ok, no) => { const r = indexedDB.open("mri3d", 1); r.onupgradeneeded = () => { r.result.createObjectStore("list", { keyPath: "id" }); r.result.createObjectStore("data"); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(new Error("The phone's storage could not be opened.")); });
